@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 
@@ -40,11 +40,18 @@ const labelStyle: React.CSSProperties = {
 export default function TradeExecution() {
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [connectionId, setConnectionId] = useState<number | null>(null);
+  const [useFutures, setUseFutures] = useState(false);
+  
   const [symbols, setSymbols] = useState<MarketSymbol[]>([]);
-  const [symbol, setSymbol] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedSymbol, setSelectedSymbol] = useState('');
+  const [selectedSymbolLabel, setSelectedSymbolLabel] = useState('');
+  const [symbolOpen, setSymbolOpen] = useState(false);
+  const symbolBoxRef = useRef<HTMLDivElement>(null);
+  
   const [loading, setLoading] = useState<'buy' | 'sell' | null>(null);
   const [loadingSymbols, setLoadingSymbols] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  
   const [stopLoss, setStopLoss] = useState('');
   const [takeProfit, setTakeProfit] = useState('');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
@@ -67,55 +74,89 @@ export default function TradeExecution() {
     fetchConnections();
   }, []);
 
+  // 1. RESET the form ONLY when the broker or market type changes
   useEffect(() => {
     setSymbols([]);
-    setSymbol('');
+    setSelectedSymbol('');
+    setSelectedSymbolLabel('');
+    setSearchTerm('');
+    setSymbolOpen(false);
     setStopLoss('');
     setTakeProfit('');
     setCurrentPrice(null);
+  }, [connectionId, useFutures]);
 
+  // 2. FETCH the symbols whenever the search term changes
+  useEffect(() => {
     if (!connectionId) {
       setLoadingSymbols(false);
       return;
     }
 
+    let cancelled = false;
+
     const fetchSymbols = async () => {
       setLoadingSymbols(true);
       try {
         const response = await api.get<MarketSymbol[]>('/trading/symbols', {
-          params: { connectionId, market: 'spot', search: searchTerm || undefined },
+          params: {
+            connectionId,
+            market: useFutures ? 'futures' : 'spot',
+            search: searchTerm || undefined,
+          },
         });
-        const data = response.data ?? [];
-        setSymbols(data);
-        setSymbol((current) =>
-          current && data.some((x) => x.symbol === current) ? current : data[0]?.symbol ?? ''
-        );
+        if (!cancelled) setSymbols(response.data ?? []);
       } catch (error: any) {
-        console.error('Failed to fetch symbols', error);
-        toast.error(error.response?.data?.message || 'Failed to load trading pairs');
+        if (!cancelled) {
+          console.error('Failed to fetch symbols', error);
+          toast.error(error.response?.data?.message || 'Failed to load trading pairs');
+        }
       } finally {
-        setLoadingSymbols(false);
+        if (!cancelled) setLoadingSymbols(false);
       }
     };
 
     const timer = window.setTimeout(fetchSymbols, 250);
-    return () => window.clearTimeout(timer);
-  }, [connectionId, searchTerm]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [connectionId, useFutures, searchTerm]);
 
+  // Close dropdown when clicking outside
   useEffect(() => {
-    if (!symbol) {
+    const onMouseDown = (event: MouseEvent) => {
+      if (symbolBoxRef.current && !symbolBoxRef.current.contains(event.target as Node)) {
+        setSymbolOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
+
+  const pickSymbol = (item: MarketSymbol) => {
+    setSelectedSymbol(item.symbol);
+    setSelectedSymbolLabel(`${item.symbol} · ${item.baseAsset}/${item.quoteAsset}`);
+    setSearchTerm('');
+    setSymbolOpen(false);
+  };
+
+  // Fetch real-time price (Spot or Futures)
+  useEffect(() => {
+    if (!selectedSymbol) {
       setCurrentPrice(null);
       return;
     }
     let cancelled = false;
     const fetchPrice = async () => {
       try {
+        const category = useFutures ? 'linear' : 'spot';
         const res = await fetch(
-          `https://api.bybit.com/v5/market/tickers?category=spot&symbol=${symbol}`
+          `https://api.bybit.com/v5/market/tickers?category=${category}&symbol=${selectedSymbol}`
         );
         const data = await res.json();
         if (!cancelled && data?.retCode === 0 && data?.result?.list?.length > 0) {
-          const price = parseFloat(data.result.list[0].ask1Price);
+          const price = parseFloat(data.result.list[0].ask1Price || data.result.list[0].lastPrice);
           if (!isNaN(price) && price > 0) setCurrentPrice(price);
         }
       } catch {
@@ -128,7 +169,7 @@ export default function TradeExecution() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [symbol]);
+  }, [selectedSymbol, useFutures]);
 
   const selectedConnection = useMemo(
     () => connections.find((x) => x.id === connectionId) ?? null,
@@ -140,7 +181,7 @@ export default function TradeExecution() {
       toast.error('Select a connected broker first');
       return;
     }
-    if (!symbol) {
+    if (!selectedSymbol) {
       toast.error('Select a trading symbol');
       return;
     }
@@ -188,10 +229,10 @@ export default function TradeExecution() {
     try {
       const payload: Record<string, unknown> = {
         connectionId: selectedConnection.id,
-        symbol,
+        symbol: selectedSymbol,
         direction: side.toUpperCase(),
         orderType: useProtection ? 'Limit' : 'Market',
-        useFutures: false,
+        useFutures: useFutures,
       };
       if (useProtection) {
         payload.entryPrice = entryPriceValue;
@@ -206,14 +247,14 @@ export default function TradeExecution() {
       if (response.data.success) {
         toast.success(
           useProtection
-            ? `${side.toUpperCase()} ${symbol} submitted. Protection orders will be placed after the entry fills.`
-            : `${side.toUpperCase()} ${symbol} submitted successfully.`
+            ? `${side.toUpperCase()} ${selectedSymbol} submitted. Protection orders will be placed after the entry fills.`
+            : `${side.toUpperCase()} ${selectedSymbol} submitted successfully.`
         );
       } else {
         toast.error(response.data.message || 'Order failed');
       }
     } catch (error: any) {
-      toast.error(error.response?.data?.message || `Failed to ${side} ${symbol}`);
+      toast.error(error.response?.data?.message || `Failed to ${side} ${selectedSymbol}`);
     } finally {
       setLoading(null);
     }
@@ -246,45 +287,118 @@ export default function TradeExecution() {
         </select>
       </div>
 
+      {/* Spot / Futures Toggle */}
       <div style={{ marginBottom: '12px' }}>
-        <label style={labelStyle}>Search Symbol</label>
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value.toUpperCase())}
-          placeholder="Search BTC, ETH, SOL..."
-          style={inputStyle}
-        />
-      </div>
-
-      <div style={{ marginBottom: '12px' }}>
-        <label style={labelStyle}>
-          Select Symbol {symbols.length > 0 ? `(${symbols.length})` : ''}
-        </label>
-        {loadingSymbols ? (
-          <p style={{ color: '#9ca3af' }}>Loading real exchange symbols...</p>
-        ) : (
-          <select
-            value={symbol}
-            onChange={(e) => setSymbol(e.target.value)}
-            disabled={symbols.length === 0}
-            style={inputStyle}
-            size={Math.min(8, Math.max(3, symbols.length))}
+        <label style={labelStyle}>Market Type</label>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={() => setUseFutures(false)}
+            style={{
+              flex: 1, padding: '10px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
+              border: !useFutures ? '1px solid #00d4ff' : '1px solid #2a2a3a',
+              background: !useFutures ? 'rgba(0, 212, 255, 0.1)' : '#0a0a0f',
+              color: !useFutures ? '#00d4ff' : '#9ca3af',
+            }}
           >
-            {symbols.length === 0 ? (
-              <option value="">No symbols found</option>
-            ) : (
-              symbols.map((item) => (
-                <option key={item.symbol} value={item.symbol}>
-                  {item.symbol} · {item.baseAsset}/{item.quoteAsset}
-                </option>
-              ))
-            )}
-          </select>
-        )}
+            Spot
+          </button>
+          <button
+            onClick={() => setUseFutures(true)}
+            style={{
+              flex: 1, padding: '10px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
+              border: useFutures ? '1px solid #00d4ff' : '1px solid #2a2a3a',
+              background: useFutures ? 'rgba(0, 212, 255, 0.1)' : '#0a0a0f',
+              color: useFutures ? '#00d4ff' : '#9ca3af',
+            }}
+          >
+            Futures
+          </button>
+        </div>
       </div>
 
-      {symbol && (
+      {/* Custom Searchable Dropdown */}
+      <div style={{ marginBottom: '12px' }} ref={symbolBoxRef}>
+        <label style={labelStyle}>Symbol</label>
+        <div style={{ position: 'relative' }}>
+          <input
+            type="text"
+            value={symbolOpen ? searchTerm : selectedSymbolLabel}
+            onFocus={() => setSymbolOpen(true)}
+            onClick={() => setSymbolOpen(true)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value.toUpperCase());
+              setSymbolOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSymbolOpen(false);
+              if (e.key === 'Enter' && symbolOpen && symbols[0]) {
+                e.preventDefault();
+                pickSymbol(symbols[0]);
+              }
+            }}
+            placeholder={selectedSymbolLabel || 'Search BTC, ETH, SOL...'}
+            disabled={!connectionId}
+            autoComplete="off"
+            style={{
+              ...inputStyle,
+              borderColor: selectedSymbol ? '#00d4ff' : '#2a2a3a',
+              color: selectedSymbol && !symbolOpen ? '#00d4ff' : '#ffffff',
+              cursor: 'pointer'
+            }}
+          />
+
+          {symbolOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '100%',
+                left: 0,
+                right: 0,
+                marginTop: '4px',
+                maxHeight: '200px',
+                overflowY: 'auto',
+                background: '#0a0a0f',
+                border: '1px solid #2a2a3a',
+                borderRadius: '8px',
+                zIndex: 10
+              }}
+            >
+              {loadingSymbols ? (
+                <div style={{ padding: '10px', color: '#9ca3af' }}>Loading symbols...</div>
+              ) : symbols.length === 0 ? (
+                <div style={{ padding: '10px', color: '#9ca3af' }}>No symbols found</div>
+              ) : (
+                <>
+                  {symbols.slice(0, 100).map((item) => (
+                    <div
+                      key={item.symbol}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        pickSymbol(item);
+                      }}
+                      style={{
+                        padding: '10px',
+                        cursor: 'pointer',
+                        color: item.symbol === selectedSymbol ? '#00d4ff' : '#ffffff',
+                        background: item.symbol === selectedSymbol ? 'rgba(0, 212, 255, 0.1)' : 'transparent'
+                      }}
+                    >
+                      {item.symbol} · {item.baseAsset}/{item.quoteAsset}
+                    </div>
+                  ))}
+                  {symbols.length > 100 && (
+                    <div style={{ padding: '8px 10px', color: '#6b7280', fontSize: '12px' }}>
+                      Showing first 100 - keep typing to narrow down.
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {selectedSymbol && (
         <div
           style={{
             marginBottom: '12px',
@@ -351,7 +465,7 @@ export default function TradeExecution() {
       <div style={{ display: 'flex', gap: '12px' }}>
         <button
           onClick={() => handleTrade('buy')}
-          disabled={loading !== null || !selectedConnection || !symbol}
+          disabled={loading !== null || !selectedConnection || !selectedSymbol}
           style={{
             flex: 1,
             padding: '12px',
@@ -364,11 +478,11 @@ export default function TradeExecution() {
             opacity: loading === 'buy' ? 0.6 : 1,
           }}
         >
-          {loading === 'buy' ? 'Buying...' : 'Buy'}
+          {loading === 'buy' ? 'Buying...' : `Buy ${useFutures ? '(Futures)' : ''}`}
         </button>
         <button
           onClick={() => handleTrade('sell')}
-          disabled={loading !== null || !selectedConnection || !symbol}
+          disabled={loading !== null || !selectedConnection || !selectedSymbol}
           style={{
             flex: 1,
             padding: '12px',
@@ -381,9 +495,9 @@ export default function TradeExecution() {
             opacity: loading === 'sell' ? 0.6 : 1,
           }}
         >
-          {loading === 'sell' ? 'Selling...' : 'Sell'}
+          {loading === 'sell' ? 'Selling...' : `Sell ${useFutures ? '(Futures)' : ''}`}
         </button>
       </div>
     </div>
   );
-}
+}          

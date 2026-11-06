@@ -28,6 +28,7 @@ export default function BrokerConnection({
   const [loading, setLoading] = useState(false);
   const [loadingConnections, setLoadingConnections] = useState(true);
   const [disconnectingId, setDisconnectingId] = useState<number | null>(null);
+  const [switchingLiveId, setSwitchingLiveId] = useState<number | null>(null);
 
   const loadConnections = useCallback(async (): Promise<BrokerConnectionStatus[]> => {
     setLoadingConnections(true);
@@ -95,6 +96,39 @@ export default function BrokerConnection({
     }
   };
 
+  const handleToggleLive = async (connection: BrokerConnectionStatus) => {
+    const isEnablingLive = connection.isTestnet; // If it's currently testnet, we are enabling live
+
+    const confirmed = window.confirm(
+      isEnablingLive
+        ? `⚠️ WARNING: You are about to enable LIVE TRADING for ${connection.brokerName}. Real money will be used. Are you sure?`
+        : `Switch ${connection.brokerName} back to Demo/Testnet mode?`
+    );
+
+    if (!confirmed) return;
+
+    setSwitchingLiveId(connection.id);
+    try {
+      const response = await api.post(`/broker/${connection.id}/live-trading`, {
+        enabled: isEnablingLive,
+        confirm: true
+      });
+
+      if (response.data.success) {
+        toast.success(
+          isEnablingLive
+            ? `🔴 ${connection.brokerName} is now in LIVE mode.`
+            : `🟢 ${connection.brokerName} is back in TESTNET mode.`
+        );
+        await loadConnections();
+      }
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Failed to change trading mode.');
+    } finally {
+      setSwitchingLiveId(null);
+    }
+  };
+
   return (
     <div style={{ background: '#14141e', border: '1px solid #2a2a3a', borderRadius: '12px', padding: '20px', maxWidth: '650px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
@@ -124,18 +158,43 @@ export default function BrokerConnection({
               <div>
                 <div style={{ color: '#ffffff', fontWeight: 600 }}>{connection.brokerName}</div>
                 <div style={{ color: '#9ca3af', fontSize: '12px', marginTop: '3px' }}>
-                  {connection.isConnected ? 'Connected' : 'Disconnected'} · {connection.isTestnet ? 'TESTNET' : 'LIVE'}
-                  {connection.isLiveTradingEnabled ? ' · Live trading enabled' : ''}
+                  {connection.isConnected ? 'Connected' : 'Disconnected'} ·{' '}
+                  <span style={{ color: connection.isTestnet ? '#f59e0b' : '#ef4444', fontWeight: 600 }}>
+                    {connection.isTestnet ? 'TESTNET' : 'LIVE'}
+                  </span>
                 </div>
               </div>
+              
               {connection.isConnected && (
-                <button
-                  onClick={() => handleDisconnect(connection.id, connection.brokerName)}
-                  disabled={disconnectingId === connection.id}
-                  style={{ background: '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer', opacity: disconnectingId === connection.id ? 0.6 : 1 }}
-                >
-                  {disconnectingId === connection.id ? 'Disconnecting...' : 'Disconnect'}
-                </button>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    onClick={() => handleToggleLive(connection)}
+                    disabled={switchingLiveId === connection.id}
+                    style={{ 
+                      background: connection.isTestnet ? 'rgba(239, 68, 68, 0.15)' : 'rgba(0, 212, 170, 0.15)', 
+                      color: connection.isTestnet ? '#ef4444' : '#00d4aa', 
+                      border: connection.isTestnet ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(0, 212, 170, 0.3)', 
+                      borderRadius: '7px', 
+                      padding: '7px 10px', 
+                      cursor: 'pointer', 
+                      opacity: switchingLiveId === connection.id ? 0.6 : 1,
+                      fontWeight: 600,
+                      fontSize: '12px'
+                    }}
+                  >
+                    {switchingLiveId === connection.id 
+                      ? 'Switching...' 
+                      : connection.isTestnet ? 'Switch to Live' : 'Switch to Demo'}
+                  </button>
+
+                  <button
+                    onClick={() => handleDisconnect(connection.id, connection.brokerName)}
+                    disabled={disconnectingId === connection.id}
+                    style={{ background: '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer', opacity: disconnectingId === connection.id ? 0.6 : 1, fontSize: '12px' }}
+                  >
+                    {disconnectingId === connection.id ? 'Disconnecting...' : 'Disconnect'}
+                  </button>
+                </div>
               )}
             </div>
           ))

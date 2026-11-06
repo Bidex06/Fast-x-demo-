@@ -397,7 +397,7 @@ export default function Dashboard() {
           )}
         </div>
 
-        <RecentTrades trades={data.trades} />
+               <RecentTrades trades={data.trades} onChanged={() => setRefreshKey((k) => k + 1)} />   
 
         {/* Existing real trading components */}
         <div
