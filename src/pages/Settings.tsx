@@ -126,7 +126,7 @@ export default function Settings() {
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
       <Sidebar />
-      <main style={{ flex: 1, padding: '24px', marginLeft: '240px' }}>
+      <main className="main-content">
         <h1 style={{ fontSize: '24px', fontWeight: '700', color: '#ffffff', marginBottom: '24px' }}>Settings</h1>
 
         <KillSwitch />
@@ -135,26 +135,26 @@ export default function Settings() {
         <div style={{ background: '#14141e', border: '1px solid #2a2a3a', borderRadius: '12px', padding: '20px', marginBottom: '24px' }}>
           <h2 style={{ color: '#ffffff', marginBottom: '16px', fontSize: '18px' }}>Account</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ color: '#9ca3af' }}>Name</span>
               <span style={{ color: '#ffffff' }}>{user?.firstName || 'N/A'} {user?.lastName || ''}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ color: '#9ca3af' }}>Email</span>
               <span style={{ color: '#ffffff' }}>{user?.email || 'N/A'}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ color: '#9ca3af' }}>Subscription</span>
               <span style={{ color: user?.isSubscriptionActive ? '#00d4aa' : '#ef4444' }}>
                 {user?.isSubscriptionActive ? (user?.isTrial ? 'Trial' : 'Premium') : 'Expired'}
               </span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ color: '#9ca3af' }}>Subscription Ends</span>
               <span style={{ color: '#ffffff' }}>{user?.subscriptionEnd ? new Date(user.subscriptionEnd).toLocaleDateString() : 'N/A'}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #2a2a3a', paddingTop: '16px', marginTop: '8px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #2a2a3a', paddingTop: '16px', marginTop: '8px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <span style={{ color: '#ffffff', fontSize: '16px', fontWeight: '500' }}>Auto-Trade Mode</span>
                 <p style={{ color: '#9ca3af', fontSize: '12px', margin: '4px 0 0 0' }}>Bot automatically executes trades based on signals</p>
@@ -177,7 +177,7 @@ export default function Settings() {
           </p>
 
           {risk ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '12px' }}>
               {['Conservative', 'Balanced', 'Aggressive'].map((level) => (
                 <button
                   key={level}
@@ -229,16 +229,18 @@ export default function Settings() {
                 2. Send <code style={{ color: '#00d4ff' }}>/start</code><br />
                 3. Copy the Chat ID it replies with
               </div>
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end' }}>
-                <div style={{ flex: 1 }}>
+              
+              {/* Added flexWrap: 'wrap' so it stacks on mobile */}
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
                   <label style={{ display: 'block', color: '#9ca3af', fontSize: '14px', marginBottom: '4px' }}>Telegram Chat ID *</label>
                   <input type="text" value={chatId} onChange={(e) => setChatId(e.target.value.replace(/[^\d]/g, ''))} placeholder="e.g. 123456789" style={{ width: '100%', padding: '10px 14px', background: '#0a0a0f', border: '1px solid #2a2a3a', borderRadius: '8px', color: '#ffffff', outline: 'none', boxSizing: 'border-box' }} />
                 </div>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
                   <label style={{ display: 'block', color: '#9ca3af', fontSize: '14px', marginBottom: '4px' }}>Username (Optional)</label>
                   <input type="text" value={telegramUsername} onChange={(e) => setTelegramUsername(e.target.value.replace(/^@/, ''))} placeholder="e.g. johndoe" style={{ width: '100%', padding: '10px 14px', background: '#0a0a0f', border: '1px solid #2a2a3a', borderRadius: '8px', color: '#ffffff', outline: 'none', boxSizing: 'border-box' }} />
                 </div>
-                <button onClick={handleConnectTelegram} disabled={linking || !chatId.trim()} style={{ padding: '10px 20px', background: '#00d4ff', color: '#0a0a0f', fontWeight: 600, border: 'none', borderRadius: '8px', fontSize: '14px', cursor: linking || !chatId.trim() ? 'not-allowed' : 'pointer', opacity: linking || !chatId.trim() ? 0.6 : 1, height: '41px' }}>
+                <button onClick={handleConnectTelegram} disabled={linking || !chatId.trim()} style={{ padding: '10px 20px', background: '#00d4ff', color: '#0a0a0f', fontWeight: 600, border: 'none', borderRadius: '8px', fontSize: '14px', cursor: linking || !chatId.trim() ? 'not-allowed' : 'pointer', opacity: linking || !chatId.trim() ? 0.6 : 1, height: '41px', width: '100%', maxWidth: '200px' }}>
                   {linking ? 'Connecting…' : 'Connect'}
                 </button>
               </div>
@@ -252,9 +254,9 @@ export default function Settings() {
 
         <div style={{ background: '#14141e', border: '1px solid #2a2a3a', borderRadius: '12px', padding: '20px' }}>
           <h2 style={{ color: '#ffffff', marginBottom: '16px', fontSize: '18px' }}>Session</h2>
-          <button onClick={handleLogout} style={{ padding: '10px 24px', background: '#ff4757', color: '#ffffff', border: 'none', borderRadius: '8px', fontSize: '16px', fontWeight: '600', cursor: 'pointer' }}>Logout</button>
+          <button onClick={handleLogout} style={{ padding: '10px 24px', background: '#ff4757', color: '#ffffff', border: 'none', borderRadius: '8px', fontSize: '16px', fontWeight: '600', cursor: 'pointer', width: '100%', maxWidth: '200px' }}>Logout</button>
         </div>
       </main>
     </div>
   );
-}    
+} 

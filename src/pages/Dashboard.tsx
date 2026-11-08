@@ -38,7 +38,6 @@ interface TradingBot {
     isEnabled: boolean;
   }[];
   autoTradeEnabled?: boolean;
-  // The API sends RiskManagementMode as a number: 0 = Auto, 1 = Manual, 2 = None.
   stopLossMode?: number | string;
   stopLossPercent?: number | null;
   takeProfitMode?: number | string;
@@ -204,8 +203,6 @@ export default function Dashboard() {
         );
       }
 
-      // Ask the API which running bots are actually allowed to trade.
-      // Failures are ignored so an older backend still works.
       const readiness: Record<number, Readiness> = {};
       const runningBots = bots.filter((b) => b.isEnabled && b.isRunning);
       const readinessResults = await Promise.allSettled(
@@ -276,39 +273,24 @@ export default function Dashboard() {
   };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        minHeight: '100vh',
-        background: '#0a0a0f'
-      }}
-    >
+    <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
       <Sidebar />
 
-      <main
-        style={{
-          flex: 1,
-          padding: '24px',
-          marginLeft: '240px'
-        }}
-      >
+      {/* Changed to use className */}
+      <main className="main-content">
         {/* Header */}
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: '24px'
+            marginBottom: '24px',
+            flexWrap: 'wrap',
+            gap: '16px'
           }}
         >
           <div>
-            <h1
-              style={{
-                fontSize: '24px',
-                fontWeight: '700',
-                color: '#ffffff'
-              }}
-            >
+            <h1 style={{ fontSize: '24px', fontWeight: '700', color: '#ffffff' }}>
               Dashboard
             </h1>
 
@@ -325,7 +307,8 @@ export default function Dashboard() {
               color: '#0a0a0f',
               fontWeight: '600',
               borderRadius: '8px',
-              textDecoration: 'none'
+              textDecoration: 'none',
+              whiteSpace: 'nowrap'
             }}
           >
             + New Bot
@@ -333,10 +316,7 @@ export default function Dashboard() {
         </div>
 
         {/* Real Portfolio */}
-        <PortfolioCard
-          value={data.balance}
-          change={realizedPnl24h}
-        />
+        <PortfolioCard value={data.balance} change={realizedPnl24h} />
 
         {/* Real Performance */}
         <div style={{ marginTop: '24px' }}>
@@ -347,36 +327,23 @@ export default function Dashboard() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns:
-              'repeat(auto-fill, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
             gap: '16px',
             marginTop: '24px'
           }}
         >
           {loading ? (
-            <div
-              style={{
-                color: '#9ca3af',
-                gridColumn: '1 / -1'
-              }}
-            >
+            <div style={{ color: '#9ca3af', gridColumn: '1 / -1' }}>
               Loading trading bots...
             </div>
           ) : data.bots.length === 0 ? (
-            <div
-              style={{
-                color: '#9ca3af',
-                gridColumn: '1 / -1'
-              }}
-            >
+            <div style={{ color: '#9ca3af', gridColumn: '1 / -1' }}>
               No trading bots have been created yet.
             </div>
           ) : (
             data.bots.map((bot) => {
               const primarySymbol =
-                bot.trackedSymbols.find(
-                  (symbol) => symbol.isEnabled
-                ) ??
+                bot.trackedSymbols.find((symbol) => symbol.isEnabled) ??
                 bot.trackedSymbols[0];
 
               return (
@@ -397,13 +364,13 @@ export default function Dashboard() {
           )}
         </div>
 
-               <RecentTrades trades={data.trades} onChanged={() => setRefreshKey((k) => k + 1)} />   
+        <RecentTrades trades={data.trades} onChanged={() => setRefreshKey((k) => k + 1)} />
 
-        {/* Existing real trading components */}
+        {/* Existing real trading components (Responsive Grid) */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
             gap: '20px',
             marginTop: '32px'
           }}
@@ -415,7 +382,7 @@ export default function Dashboard() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
             gap: '20px',
             marginTop: '20px'
           }}
@@ -440,4 +407,4 @@ export default function Dashboard() {
       </main>
     </div>
   );
-}
+}     

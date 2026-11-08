@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 
 const menuItems = [
@@ -9,28 +10,41 @@ const menuItems = [
 ];
 
 export default function Sidebar() {
+  const [isOpen, setIsOpen] = useState(false);
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const isAdmin = user.role === 'Admin';
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-logo">Fast X</div>
-      <nav>
-        {menuItems.map((item) => {
-          if (item.label === 'Admin' && !isAdmin) return null;
-          return (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `sidebar-link${isActive ? ' active' : ''}`
-              }
-            >
-              {item.label}
-            </NavLink>
-          );
-        })}
-      </nav>
-    </aside>
+    <>
+      {/* Mobile Header */}
+      <div className="mobile-header">
+        <div className="sidebar-logo" style={{ margin: 0 }}>Fast X</div>
+        <button className="hamburger" onClick={() => setIsOpen(!isOpen)}>
+          {isOpen ? '✕' : '☰'}
+        </button>
+      </div>
+
+      {/* Sidebar */}
+      <aside className={`sidebar ${isOpen ? 'open' : ''}`}>
+        <div className="sidebar-logo" style={{ display: window.innerWidth > 768 ? 'block' : 'none' }}>Fast X</div>
+        <nav>
+          {menuItems.map((item) => {
+            if (item.label === 'Admin' && !isAdmin) return null;
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => setIsOpen(false)} // Close menu on click (mobile)
+                className={({ isActive }) =>
+                  `sidebar-link${isActive ? ' active' : ''}`
+                }
+              >
+                {item.label}
+              </NavLink>
+            );
+          })}
+        </nav>
+      </aside>
+    </>
   );
-}
+} 

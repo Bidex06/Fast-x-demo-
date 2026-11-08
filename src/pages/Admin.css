@@ -738,4 +738,24 @@
 
 .admin-detail-item strong {
   font-size: 14px;
-}
+} 
+
+/* Mobile Fix for Admin Page (Accounts for new hamburger header) */
+@media (max-width: 768px) {
+  .admin-content {
+    margin-left: 0 !important;
+    padding: 16px !important;
+    padding-top: 80px !important; /* Pushes content down below the mobile header */
+  }
+
+  .admin-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .admin-header-actions {
+    margin-top: 12px;
+    width: 100%;
+    justify-content: space-between;
+  }
+} 

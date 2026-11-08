@@ -87,8 +87,6 @@ export default function Analytics() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
-  // Bot list: used by the bot switcher, and to pick a bot when the page is
-  // opened from the sidebar without a bot id (/analytics).
   useEffect(() => {
     let mounted = true;
     api
@@ -167,14 +165,6 @@ export default function Analytics() {
     };
   }, [botId]);
 
-  // Trades/positions carry no botId at all on the backend (checked the
-  // Trade and Position entities directly - neither has one). This is an
-  // approximation: symbol + broker match for trades, symbol-only match
-  // for positions (the position response doesn't include a broker field).
-  // If you ever run two bots on the same symbol/broker, trades from both
-  // will show up here for each bot's page. The real fix is a BotId
-  // column on Trade/Position, set at execution time - flagging that as
-  // a backend follow-up rather than pretending this is exact.
   const trackedSymbols = useMemo(
     () => new Set((bot?.trackedSymbols ?? []).map((s) => s.symbol)),
     [bot]
@@ -183,8 +173,6 @@ export default function Analytics() {
   const botTrades = useMemo(() => {
     if (!bot) return [];
     return trades.filter((t) => {
-      // Trades opened by a bot are matched by bot id. Older or manual trades have no bot id
-      // and are matched by symbol + broker as before.
       if (t.botId !== null && t.botId !== undefined) return String(t.botId) === botId;
       return (
         trackedSymbols.has(t.symbol) &&
@@ -227,7 +215,7 @@ export default function Analytics() {
     return (
       <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
         <Sidebar />
-        <main style={{ flex: 1, padding: '24px', marginLeft: '240px', color: '#9ca3af' }}>
+        <main className="main-content" style={{ color: '#9ca3af' }}>
           {!botsLoaded ? (
             <p>Loading...</p>
           ) : (
@@ -248,7 +236,7 @@ export default function Analytics() {
     return (
       <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
         <Sidebar />
-        <main style={{ flex: 1, padding: '24px', marginLeft: '240px', color: '#9ca3af' }}>
+        <main className="main-content" style={{ color: '#9ca3af' }}>
           <p>Bot not found, or it doesn't belong to your account.</p>
           <Link to="/" style={{ color: '#00d4ff' }}>Back to Dashboard</Link>
         </main>
@@ -260,7 +248,7 @@ export default function Analytics() {
     <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
       <Sidebar />
 
-      <main style={{ flex: 1, padding: '24px', marginLeft: '240px' }}>
+      <main className="main-content">
         <div style={{ marginBottom: '20px' }}>
           <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#ffffff', marginBottom: '4px' }}>
             {loading ? 'Loading...' : bot?.name ?? 'Analytics'}
@@ -283,7 +271,9 @@ export default function Analytics() {
                 background: '#14141e',
                 color: '#ffffff',
                 border: '1px solid #2a2a3a',
-                borderRadius: '8px'
+                borderRadius: '8px',
+                width: '100%',
+                maxWidth: '300px'
               }}
             >
               {allBots.map((b) => (
@@ -366,7 +356,9 @@ export default function Analytics() {
                         display: 'flex',
                         justifyContent: 'space-between',
                         padding: '12px 16px',
-                        borderBottom: '1px solid #2a2a3a'
+                        borderBottom: '1px solid #2a2a3a',
+                        flexWrap: 'wrap',
+                        gap: '8px'
                       }}
                     >
                       <span style={{ color: '#ffffff' }}>{p.symbol} · {p.direction}</span>
@@ -394,7 +386,9 @@ export default function Analytics() {
                         justifyContent: 'space-between',
                         padding: '12px 16px',
                         borderBottom: '1px solid #2a2a3a',
-                        fontSize: '14px'
+                        fontSize: '14px',
+                        flexWrap: 'wrap',
+                        gap: '8px'
                       }}
                     >
                       <span style={{ color: '#9ca3af' }}>
@@ -422,7 +416,7 @@ export default function Analytics() {
                 <div style={{ background: '#14141e', border: '1px solid #2a2a3a', borderRadius: '12px', overflow: 'hidden' }}>
                   {activity.map((item, i) => (
                     <div key={`${item.createdAt}-${i}`} style={{ padding: '12px 16px', borderBottom: '1px solid #2a2a3a' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', flexWrap: 'wrap', gap: '8px' }}>
                         <span style={{ color: activityColor(item.action), fontWeight: 600 }}>
                           {ACTIVITY_LABELS[item.action] ?? item.action}
                         </span>
@@ -441,4 +435,4 @@ export default function Analytics() {
       </main>
     </div>
   );
-}
+}  

@@ -31,8 +31,6 @@ interface TrackedSymbol {
 
 type RiskMode = 'Auto' | 'Manual' | 'None';
 
-// The API's RiskManagementMode enum is numeric (Auto = 0, Manual = 1, None = 2).
-// ASP.NET Core's default JSON binding rejects the strings "Auto"/"Manual"/"None".
 const RISK_MODE_VALUE: Record<RiskMode, number> = { Auto: 0, Manual: 1, None: 2 };
 
 const TIMEFRAMES = [
@@ -77,7 +75,7 @@ function RiskModeField({
   return (
     <div style={fieldWrapStyle}>
       <label style={labelStyle}>{title}</label>
-      <div style={{ display: 'flex', gap: '8px', marginBottom: mode === 'Manual' ? '8px' : 0 }}>
+      <div style={{ display: 'flex', gap: '8px', marginBottom: mode === 'Manual' ? '8px' : 0, flexWrap: 'wrap' }}>
         {(['Auto', 'Manual', 'None'] as RiskMode[]).map((option) => (
           <button
             key={option}
@@ -85,6 +83,7 @@ function RiskModeField({
             onClick={() => setMode(option)}
             style={{
               flex: 1,
+              minWidth: '80px',
               padding: '10px',
               borderRadius: '8px',
               border: mode === option ? '1px solid #00d4ff' : '1px solid #2a2a3a',
@@ -167,8 +166,6 @@ export default function CreateBot() {
     fetchConnections();
   }, []);
 
-  // Changing broker or market invalidates the current pick (the symbol may not
-  // exist on the other market), so clear it and start the search fresh.
   useEffect(() => {
     setSymbols([]);
     setSelectedSymbol('');
@@ -213,7 +210,6 @@ export default function CreateBot() {
     };
   }, [connectionId, useFutures, searchTerm]);
 
-  // Close the symbol dropdown when clicking anywhere outside it.
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
       if (symbolBoxRef.current && !symbolBoxRef.current.contains(event.target as Node)) {
@@ -252,7 +248,6 @@ export default function CreateBot() {
       return created.data.id;
     } catch (error: any) {
       if (error.response?.status === 409) {
-        // Lost a race with another request that just created it - re-fetch and use it.
         const retry = await api.get<TrackedSymbol[]>('/trading/tracked-symbols');
         const retryMatch = (retry.data ?? []).find(
           (s) => s.symbol === symbol && s.exchange.toLowerCase() === exchange.toLowerCase()
@@ -319,9 +314,6 @@ export default function CreateBot() {
           await api.post(`/bot/${created.data.id}/start`);
           toast.success(`Bot "${payload.name}" created and started.`);
         } catch (startError: any) {
-          // The bot itself was created successfully - only starting it
-          // failed (e.g. account-level Auto Trade Mode is off in Settings).
-          // Don't report this as bot creation failing.
           const startData = startError.response?.data;
           toast.error(
             `Bot "${payload.name}" was created but couldn't start: ` +
@@ -334,9 +326,6 @@ export default function CreateBot() {
 
       navigate('/');
     } catch (error: any) {
-      // ASP.NET's automatic validation/binding errors come back as
-      // { title, errors: { field: [messages] } } with no "message" key,
-      // which is why this used to fall through to the generic text.
       const data = error.response?.data;
       const validationErrors: string[] = data?.errors
         ? (Object.values(data.errors) as string[][]).flat()
@@ -353,7 +342,7 @@ export default function CreateBot() {
     <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
       <Sidebar />
 
-      <main style={{ flex: 1, padding: '24px', marginLeft: '240px', maxWidth: '640px' }}>
+      <main className="main-content" style={{ maxWidth: '640px' }}>
         <h1 style={{ fontSize: '24px', fontWeight: 700, color: '#ffffff', marginBottom: '4px' }}>
           Create Bot
         </h1>
@@ -599,4 +588,4 @@ export default function CreateBot() {
       </main>
     </div>
   );
-}
+}   
