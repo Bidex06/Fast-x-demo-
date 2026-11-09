@@ -10,6 +10,7 @@ body {
   color: #e0e0e0;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   min-height: 100vh;
+  overflow-x: hidden; 
 }
 
 /* ===== AUTH PAGES (LOGIN / REGISTER) ===== */

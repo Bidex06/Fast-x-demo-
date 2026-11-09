@@ -16,7 +16,7 @@ export default function Sidebar() {
 
   return (
     <>
-      {/* Mobile Header */}
+      {/* Mobile Header (Only shows on phones) */}
       <div className="mobile-header">
         <div className="sidebar-logo" style={{ margin: 0 }}>Fast X</div>
         <button className="hamburger" onClick={() => setIsOpen(!isOpen)}>
@@ -34,7 +34,7 @@ export default function Sidebar() {
               <NavLink
                 key={item.path}
                 to={item.path}
-                onClick={() => setIsOpen(false)} // Close menu on click (mobile)
+                onClick={() => setIsOpen(false)} // Closes menu on mobile when a link is clicked
                 className={({ isActive }) =>
                   `sidebar-link${isActive ? ' active' : ''}`
                 }
@@ -47,4 +47,4 @@ export default function Sidebar() {
       </aside>
     </>
   );
-} 
+}
