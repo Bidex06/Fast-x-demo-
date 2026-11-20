@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { auth } from '../services/auth';
 
 export interface User {
   id: number;
@@ -29,7 +30,8 @@ export function useAuth() {
     setIsLoading(false);
   }, []);
 
-  const logout = () => {
+  const logout = async () => {
+    await auth.logout(localStorage.getItem('refreshToken'));
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');

@@ -22,6 +22,7 @@ export default function BrokerConnection({
   onConnectionsChange,
 }: BrokerConnectionProps) {
   const [broker, setBroker] = useState<'binance' | 'bybit'>('binance');
+  const [useFutures, setUseFutures] = useState(false); // NEW
   const [apiKey, setApiKey] = useState('');
   const [apiSecret, setApiSecret] = useState('');
   const [connections, setConnections] = useState<BrokerConnectionStatus[]>([]);
@@ -62,12 +63,13 @@ export default function BrokerConnection({
         broker,
         apiKey: apiKey.trim(),
         apiSecret: apiSecret.trim(),
+        useFutures: useFutures, // Sends to backend
       });
 
       if (response.data.success) {
         setApiKey('');
         setApiSecret('');
-        toast.success(`${broker.toUpperCase()} connected in TESTNET mode.`);
+        toast.success(`${broker.toUpperCase()} ${useFutures ? 'FUTURES' : 'SPOT'} connected in DEMO mode.`);
         const refreshedConnections = await loadConnections();
         const connected = refreshedConnections.find(
           (x) => x.brokerName.toLowerCase() === broker && x.isConnected
@@ -97,29 +99,18 @@ export default function BrokerConnection({
   };
 
   const handleToggleLive = async (connection: BrokerConnectionStatus) => {
-    const isEnablingLive = connection.isTestnet; // If it's currently testnet, we are enabling live
-
+    const isEnablingLive = connection.isTestnet;
     const confirmed = window.confirm(
       isEnablingLive
         ? `⚠️ WARNING: You are about to enable LIVE TRADING for ${connection.brokerName}. Real money will be used. Are you sure?`
         : `Switch ${connection.brokerName} back to Demo/Testnet mode?`
     );
-
     if (!confirmed) return;
-
     setSwitchingLiveId(connection.id);
     try {
-      const response = await api.post(`/broker/${connection.id}/live-trading`, {
-        enabled: isEnablingLive,
-        confirm: true
-      });
-
+      const response = await api.post(`/broker/${connection.id}/live-trading`, { enabled: isEnablingLive, confirm: true });
       if (response.data.success) {
-        toast.success(
-          isEnablingLive
-            ? `🔴 ${connection.brokerName} is now in LIVE mode.`
-            : `🟢 ${connection.brokerName} is back in TESTNET mode.`
-        );
+        toast.success(isEnablingLive ? `🔴 ${connection.brokerName} is now in LIVE mode.` : `🟢 ${connection.brokerName} is back in TESTNET mode.`);
         await loadConnections();
       }
     } catch (error: any) {
@@ -134,17 +125,9 @@ export default function BrokerConnection({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
         <div>
           <h3 style={{ color: '#ffffff', margin: 0 }}>Broker Connections</h3>
-          <p style={{ color: '#9ca3af', fontSize: '13px', margin: '5px 0 0' }}>
-            New connections are verified in TESTNET mode first.
-          </p>
+          <p style={{ color: '#9ca3af', fontSize: '13px', margin: '5px 0 0' }}>New connections are verified in DEMO mode first.</p>
         </div>
-        <button
-          onClick={loadConnections}
-          disabled={loadingConnections}
-          style={{ background: 'transparent', border: '1px solid #2a2a3a', color: '#00d4ff', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer' }}
-        >
-          Refresh
-        </button>
+        <button onClick={loadConnections} disabled={loadingConnections} style={{ background: 'transparent', border: '1px solid #2a2a3a', color: '#00d4ff', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer' }}>Refresh</button>
       </div>
 
       <div style={{ display: 'grid', gap: '8px', marginBottom: '18px' }}>
@@ -159,39 +142,15 @@ export default function BrokerConnection({
                 <div style={{ color: '#ffffff', fontWeight: 600 }}>{connection.brokerName}</div>
                 <div style={{ color: '#9ca3af', fontSize: '12px', marginTop: '3px' }}>
                   {connection.isConnected ? 'Connected' : 'Disconnected'} ·{' '}
-                  <span style={{ color: connection.isTestnet ? '#f59e0b' : '#ef4444', fontWeight: 600 }}>
-                    {connection.isTestnet ? 'TESTNET' : 'LIVE'}
-                  </span>
+                  <span style={{ color: connection.isTestnet ? '#f59e0b' : '#ef4444', fontWeight: 600 }}>{connection.isTestnet ? 'DEMO' : 'LIVE'}</span>
                 </div>
               </div>
-              
               {connection.isConnected && (
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    onClick={() => handleToggleLive(connection)}
-                    disabled={switchingLiveId === connection.id}
-                    style={{ 
-                      background: connection.isTestnet ? 'rgba(239, 68, 68, 0.15)' : 'rgba(0, 212, 170, 0.15)', 
-                      color: connection.isTestnet ? '#ef4444' : '#00d4aa', 
-                      border: connection.isTestnet ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(0, 212, 170, 0.3)', 
-                      borderRadius: '7px', 
-                      padding: '7px 10px', 
-                      cursor: 'pointer', 
-                      opacity: switchingLiveId === connection.id ? 0.6 : 1,
-                      fontWeight: 600,
-                      fontSize: '12px'
-                    }}
-                  >
-                    {switchingLiveId === connection.id 
-                      ? 'Switching...' 
-                      : connection.isTestnet ? 'Switch to Live' : 'Switch to Demo'}
+                  <button onClick={() => handleToggleLive(connection)} disabled={switchingLiveId === connection.id} style={{ background: connection.isTestnet ? 'rgba(239, 68, 68, 0.15)' : 'rgba(0, 212, 170, 0.15)', color: connection.isTestnet ? '#ef4444' : '#00d4aa', border: connection.isTestnet ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(0, 212, 170, 0.3)', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer', opacity: switchingLiveId === connection.id ? 0.6 : 1, fontWeight: 600, fontSize: '12px' }}>
+                    {switchingLiveId === connection.id ? 'Switching...' : connection.isTestnet ? 'Switch to Live' : 'Switch to Demo'}
                   </button>
-
-                  <button
-                    onClick={() => handleDisconnect(connection.id, connection.brokerName)}
-                    disabled={disconnectingId === connection.id}
-                    style={{ background: '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer', opacity: disconnectingId === connection.id ? 0.6 : 1, fontSize: '12px' }}
-                  >
+                  <button onClick={() => handleDisconnect(connection.id, connection.brokerName)} disabled={disconnectingId === connection.id} style={{ background: '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '7px', padding: '7px 10px', cursor: 'pointer', opacity: disconnectingId === connection.id ? 0.6 : 1, fontSize: '12px' }}>
                     {disconnectingId === connection.id ? 'Disconnecting...' : 'Disconnect'}
                   </button>
                 </div>
@@ -202,12 +161,14 @@ export default function BrokerConnection({
       </div>
 
       <div style={{ display: 'flex', gap: '12px', marginBottom: '16px' }}>
-        <button onClick={() => setBroker('binance')} style={{ flex: 1, padding: '10px', background: broker === 'binance' ? '#f7931a' : '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>
-          Binance
-        </button>
-        <button onClick={() => setBroker('bybit')} style={{ flex: 1, padding: '10px', background: broker === 'bybit' ? '#00d4aa' : '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>
-          Bybit
-        </button>
+        <button onClick={() => setBroker('binance')} style={{ flex: 1, padding: '10px', background: broker === 'binance' ? '#f7931a' : '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>Binance</button>
+        <button onClick={() => setBroker('bybit')} style={{ flex: 1, padding: '10px', background: broker === 'bybit' ? '#00d4aa' : '#2a2a3a', color: '#ffffff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>Bybit</button>
+      </div>
+
+      {/* SPOT / FUTURES TOGGLE */}
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+        <button onClick={() => setUseFutures(false)} style={{ flex: 1, padding: '10px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', border: !useFutures ? '1px solid #00d4ff' : '1px solid #2a2a3a', background: !useFutures ? 'rgba(0, 212, 255, 0.1)' : '#0a0a0f', color: !useFutures ? '#00d4ff' : '#9ca3af' }}>Spot Demo</button>
+        <button onClick={() => setUseFutures(true)} style={{ flex: 1, padding: '10px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', border: useFutures ? '1px solid #00d4ff' : '1px solid #2a2a3a', background: useFutures ? 'rgba(0, 212, 255, 0.1)' : '#0a0a0f', color: useFutures ? '#00d4ff' : '#9ca3af' }}>Futures Demo</button>
       </div>
 
       <div style={{ marginBottom: '12px' }}>
@@ -225,4 +186,4 @@ export default function BrokerConnection({
       </button>
     </div>
   );
-}
+}     

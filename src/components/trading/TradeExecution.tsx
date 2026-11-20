@@ -37,6 +37,9 @@ const labelStyle: React.CSSProperties = {
   marginBottom: '4px',
 };
 
+const formatPrice = (p: number) =>
+  p.toLocaleString(undefined, { maximumFractionDigits: p >= 100 ? 2 : p >= 1 ? 4 : 8 });
+
 export default function TradeExecution() {
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [connectionId, setConnectionId] = useState<number | null>(null);
@@ -55,6 +58,11 @@ export default function TradeExecution() {
   const [stopLoss, setStopLoss] = useState('');
   const [takeProfit, setTakeProfit] = useState('');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+
+  // One idempotency key per order *intent*. The same key is re-used only when the identical
+  // order is re-sent shortly after an unclear failure (timeout / network / 5xx), so a retry
+  // can never create a duplicate. A clear answer (success or rejection) starts a fresh intent.
+  const intentRef = useRef<{ fingerprint: string; key: string; createdAt: number } | null>(null);
 
   useEffect(() => {
     const fetchConnections = async () => {
@@ -141,40 +149,55 @@ export default function TradeExecution() {
     setSymbolOpen(false);
   };
 
-  // Fetch real-time price (Spot or Futures)
+  const selectedConnection = useMemo(
+    () => connections.find((x) => x.id === connectionId) ?? null,
+    [connections, connectionId]
+  );
+  const brokerName = selectedConnection?.brokerName?.toLowerCase() ?? '';
+
+  // Reference price from the SAME exchange as the selected broker.
   useEffect(() => {
-    if (!selectedSymbol) {
-      setCurrentPrice(null);
-      return;
-    }
+    setCurrentPrice(null);
+    if (!selectedSymbol || !brokerName) return;
+
     let cancelled = false;
     const fetchPrice = async () => {
       try {
-        const category = useFutures ? 'linear' : 'spot';
-        const res = await fetch(
-          `https://api.bybit.com/v5/market/tickers?category=${category}&symbol=${selectedSymbol}`
-        );
-        const data = await res.json();
-        if (!cancelled && data?.retCode === 0 && data?.result?.list?.length > 0) {
-          const price = parseFloat(data.result.list[0].ask1Price || data.result.list[0].lastPrice);
-          if (!isNaN(price) && price > 0) setCurrentPrice(price);
+        let price = NaN;
+        const symbolParam = encodeURIComponent(selectedSymbol);
+
+        if (brokerName === 'bybit') {
+          const category = useFutures ? 'linear' : 'spot';
+          const res = await fetch(
+            `https://api.bybit.com/v5/market/tickers?category=${category}&symbol=${symbolParam}`
+          );
+          const data = await res.json();
+          if (data?.retCode === 0 && data?.result?.list?.length > 0) {
+            // Best ask is already on the exchange's price grid, so it is a valid limit price.
+            price = parseFloat(data.result.list[0].ask1Price || data.result.list[0].lastPrice);
+          }
+        } else if (brokerName === 'binance') {
+          const url = useFutures
+            ? `https://fapi.binance.com/fapi/v1/ticker/price?symbol=${symbolParam}`
+            : `https://api.binance.com/api/v3/ticker/price?symbol=${symbolParam}`;
+          const res = await fetch(url);
+          const data = await res.json();
+          price = parseFloat(data?.price);
         }
+
+        if (!cancelled && isFinite(price) && price > 0) setCurrentPrice(price);
       } catch {
         /* best effort */
       }
     };
+
     fetchPrice();
     const interval = window.setInterval(fetchPrice, 5000);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [selectedSymbol, useFutures]);
-
-  const selectedConnection = useMemo(
-    () => connections.find((x) => x.id === connectionId) ?? null,
-    [connections, connectionId]
-  );
+  }, [selectedSymbol, useFutures, brokerName]);
 
   const handleTrade = async (side: 'buy' | 'sell') => {
     if (!selectedConnection) {
@@ -186,67 +209,98 @@ export default function TradeExecution() {
       return;
     }
 
+    const isBybit = selectedConnection.brokerName.toLowerCase() === 'bybit';
     const hasSL = stopLoss.trim().length > 0;
     const hasTP = takeProfit.trim().length > 0;
-    const useProtection = side === 'buy' && (hasSL || hasTP);
+    const wantsProtection = hasSL || hasTP;
+
+    // The server refuses SL/TP on a Spot SELL (it only closes coins you already hold).
+    // Say so, instead of silently sending an unprotected order.
+    if (wantsProtection && side === 'sell' && !useFutures) {
+      toast.error(
+        'Stop-loss / take-profit cannot be attached to a Spot SELL. Clear those fields, or use Futures to open a protected short.'
+      );
+      return;
+    }
 
     let slValue: number | undefined;
     let tpValue: number | undefined;
-    let entryPriceValue: number | undefined;
 
-    if (useProtection) {
+    if (hasSL) {
+      slValue = parseFloat(stopLoss);
+      if (!isFinite(slValue) || slValue <= 0) {
+        toast.error('Invalid stop-loss value.');
+        return;
+      }
+    }
+    if (hasTP) {
+      tpValue = parseFloat(takeProfit);
+      if (!isFinite(tpValue) || tpValue <= 0) {
+        toast.error('Invalid take-profit value.');
+        return;
+      }
+    }
+
+    // Orientation check that needs no price feed. The server checks both levels against the
+    // real entry price and rejects the order before it is sent if either is on the wrong side.
+    if (slValue !== undefined && tpValue !== undefined) {
+      if (side === 'buy' && slValue >= tpValue) {
+        toast.error('For a BUY the stop-loss must be below the take-profit.');
+        return;
+      }
+      if (side === 'sell' && slValue <= tpValue) {
+        toast.error('For a SELL (short) the stop-loss must be above the take-profit.');
+        return;
+      }
+    }
+
+    // Only Bybit Spot needs a Limit entry for protected orders. Everything else enters at
+    // market and the server fetches its own reference price, so no price is guessed here.
+    const useLimitEntry = wantsProtection && isBybit && !useFutures;
+    let entryPriceValue: number | undefined;
+    if (useLimitEntry) {
       if (currentPrice === null) {
         toast.error('Current price not available yet. Wait a moment and try again.');
         return;
       }
-      entryPriceValue = parseFloat((currentPrice + 1).toFixed(1));
-
-      if (hasSL) {
-        slValue = parseFloat(stopLoss);
-        if (isNaN(slValue) || slValue <= 0) {
-          toast.error('Invalid stop-loss value.');
-          return;
-        }
-        if (slValue >= entryPriceValue) {
-          toast.error('Stop-loss must be below the entry price for a BUY.');
-          return;
-        }
-      }
-      if (hasTP) {
-        tpValue = parseFloat(takeProfit);
-        if (isNaN(tpValue) || tpValue <= 0) {
-          toast.error('Invalid take-profit value.');
-          return;
-        }
-        if (tpValue <= entryPriceValue) {
-          toast.error('Take-profit must be above the entry price for a BUY.');
-          return;
-        }
-      }
+      entryPriceValue = currentPrice;
     }
+
+    const payload: Record<string, unknown> = {
+      connectionId: selectedConnection.id,
+      symbol: selectedSymbol,
+      direction: side.toUpperCase(),
+      orderType: useLimitEntry ? 'Limit' : 'Market',
+      useFutures: useFutures,
+    };
+    if (entryPriceValue !== undefined) payload.entryPrice = entryPriceValue;
+    if (slValue !== undefined) payload.stopLoss = slValue;
+    if (tpValue !== undefined) payload.takeProfit = tpValue;
+
+    // Re-use the key only for the identical order re-sent within 2 minutes.
+    const fingerprint = JSON.stringify(payload);
+    const now = Date.now();
+    if (
+      !intentRef.current ||
+      intentRef.current.fingerprint !== fingerprint ||
+      now - intentRef.current.createdAt > 120_000
+    ) {
+      intentRef.current = { fingerprint, key: crypto.randomUUID(), createdAt: now };
+    }
+    const idempotencyKey = intentRef.current.key;
 
     setLoading(side);
     try {
-      const payload: Record<string, unknown> = {
-        connectionId: selectedConnection.id,
-        symbol: selectedSymbol,
-        direction: side.toUpperCase(),
-        orderType: useProtection ? 'Limit' : 'Market',
-        useFutures: useFutures,
-      };
-      if (useProtection) {
-        payload.entryPrice = entryPriceValue;
-        if (slValue !== undefined) payload.stopLoss = slValue;
-        if (tpValue !== undefined) payload.takeProfit = tpValue;
-      }
-
       const response = await api.post('/trading/place-order', payload, {
-        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        headers: { 'Idempotency-Key': idempotencyKey },
       });
+
+      // The server gave a clear answer (accepted or rejected): next click is a new order.
+      intentRef.current = null;
 
       if (response.data.success) {
         toast.success(
-          useProtection
+          wantsProtection
             ? `${side.toUpperCase()} ${selectedSymbol} submitted. Protection orders will be placed after the entry fills.`
             : `${side.toUpperCase()} ${selectedSymbol} submitted successfully.`
         );
@@ -254,7 +308,16 @@ export default function TradeExecution() {
         toast.error(response.data.message || 'Order failed');
       }
     } catch (error: any) {
-      toast.error(error.response?.data?.message || `Failed to ${side} ${selectedSymbol}`);
+      const status = error?.response?.status;
+      const clearAnswer = typeof status === 'number' && status < 500;
+      if (clearAnswer) intentRef.current = null;
+
+      toast.error(
+        error.response?.data?.message ||
+          (clearAnswer
+            ? `Failed to ${side} ${selectedSymbol}`
+            : 'No clear answer from the server. Check Order activity before retrying. Pressing the button again re-sends the same order safely.')
+      );
     } finally {
       setLoading(null);
     }
@@ -412,9 +475,9 @@ export default function TradeExecution() {
             alignItems: 'center',
           }}
         >
-          <span style={{ color: '#9ca3af' }}>Current price</span>
+          <span style={{ color: '#9ca3af' }}>Market price ({selectedConnection?.brokerName ?? 'exchange'})</span>
           <span style={{ color: '#00d4ff', fontWeight: 600 }}>
-            {currentPrice === null ? '...' : `${currentPrice.toFixed(2)} USDT`}
+            {currentPrice === null ? '...' : `${formatPrice(currentPrice)} USDT`}
           </span>
         </div>
       )}
@@ -429,8 +492,9 @@ export default function TradeExecution() {
         }}
       >
         <p style={{ color: '#9ca3af', fontSize: '13px', margin: '0 0 10px 0' }}>
-          Optional: protective stop-loss and take-profit. If set, the entry uses a Limit order and
-          protection orders are placed after the fill.
+          Optional: protective stop-loss and take-profit, placed after the entry fills. BUY: stop-loss
+          below, take-profit above. Futures SELL (short): stop-loss above, take-profit below. Not
+          available on Spot SELL.
         </p>
 
         <div style={{ display: 'flex', gap: '10px', marginBottom: '8px' }}>
@@ -438,7 +502,7 @@ export default function TradeExecution() {
             <label style={{ ...labelStyle, fontSize: '12px' }}>Stop-loss (price)</label>
             <input
               type="number"
-              step="0.1"
+              step="any"
               value={stopLoss}
               onChange={(e) => setStopLoss(e.target.value)}
               placeholder="e.g. 2455"
@@ -449,7 +513,7 @@ export default function TradeExecution() {
             <label style={{ ...labelStyle, fontSize: '12px' }}>Take-profit (price)</label>
             <input
               type="number"
-              step="0.1"
+              step="any"
               value={takeProfit}
               onChange={(e) => setTakeProfit(e.target.value)}
               placeholder="e.g. 2555"
@@ -458,7 +522,7 @@ export default function TradeExecution() {
           </div>
         </div>
         <p style={{ color: '#6b7280', fontSize: '12px', margin: 0 }}>
-          Leave both empty to place a plain Market buy with no protection.
+          Leave both empty for a plain market order with no protection.
         </p>
       </div>
 

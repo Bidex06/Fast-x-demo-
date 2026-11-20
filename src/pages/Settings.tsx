@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Sidebar from '../components/common/Sidebar';
 import { api } from '../services/api';
+import { auth } from '../services/auth';
 import toast from 'react-hot-toast';
 import BrokerConnection from '../components/trading/BrokerConnection';
 import KillSwitch from '../components/trading/KillSwitch';
@@ -50,7 +51,8 @@ export default function Settings() {
     loadRisk();
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await auth.logout(localStorage.getItem('refreshToken'));
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');

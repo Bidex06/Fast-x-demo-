@@ -36,6 +36,16 @@ export const auth = {
     return response.data;
   },
 
+  // Tells the server to revoke the refresh token. Best effort: the user is signed out locally either way.
+  async logout(refreshToken: string | null) {
+    if (!refreshToken) return;
+    try {
+      await axios.post(`${API_URL}/logout`, { refreshToken }, { timeout: 4000 });
+    } catch {
+      /* ignore */
+    }
+  },
+
   async refresh(refreshToken: string) {
     const response = await axios.post<{ accessToken: string; refreshToken: string }>(
       `${API_URL}/refresh`,
