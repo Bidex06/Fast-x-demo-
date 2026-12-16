@@ -156,7 +156,12 @@ export default function Dashboard() {
       const balanceResult = results[0];
 
       if (balanceResult.status === 'fulfilled') {
-        balance = Number(balanceResult.value.data?.balance ?? 0);
+        // FIXED: use combined TotalUsd (Spot + Futures), fall back to Balance
+        balance = Number(
+          balanceResult.value.data?.totalUsd ??
+            balanceResult.value.data?.balance ??
+            0
+        );
       } else {
         toast.error(
           balanceResult.reason?.response?.data?.message ??
@@ -276,7 +281,6 @@ export default function Dashboard() {
     <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0a0f' }}>
       <Sidebar />
 
-      {/* Changed to use className */}
       <main className="main-content">
         {/* Header */}
         <div
@@ -407,4 +411,4 @@ export default function Dashboard() {
       </main>
     </div>
   );
-}     
+}  
