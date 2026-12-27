@@ -33,6 +33,17 @@ type RiskMode = 'Auto' | 'Manual' | 'None';
 
 const RISK_MODE_VALUE: Record<RiskMode, number> = { Auto: 0, Manual: 1, None: 2 };
 
+const STRATEGY_OPTIONS = [
+  { value: 'Default', label: 'Default (original signal engine)', disabled: false },
+  { value: 'Hybrid4H', label: 'Hybrid 4H (recommended, 4h only)', disabled: false },
+  { value: 'Hybrid4HSteady', label: 'Hybrid 4H Steady (wins more often, futures only)', disabled: false }
+];
+
+const TOP_COINS = [
+  'BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT', 'XRPUSDT', 'ADAUSDT', 'AVAXUSDT', 'DOGEUSDT', 'LINKUSDT', 'DOTUSDT',
+  'LTCUSDT', 'TRXUSDT', 'ATOMUSDT', 'NEARUSDT', 'UNIUSDT', 'ETCUSDT', 'BCHUSDT', 'FILUSDT', 'APTUSDT', 'ARBUSDT'
+];
+
 const TIMEFRAMES = [
   '1m', '3m', '5m', '15m', '30m',
   '1h', '2h', '4h', '6h', '8h', '12h',
@@ -64,19 +75,25 @@ function RiskModeField({
   mode,
   setMode,
   percent,
-  setPercent
+  setPercent,
+  options = ['Auto', 'Manual', 'None'],
+  autoHint,
+  warning
 }: {
   title: string;
   mode: RiskMode;
   setMode: (m: RiskMode) => void;
   percent: string;
   setPercent: (p: string) => void;
+  options?: RiskMode[];
+  autoHint?: string;
+  warning?: string | null;
 }) {
   return (
     <div style={fieldWrapStyle}>
       <label style={labelStyle}>{title}</label>
       <div style={{ display: 'flex', gap: '8px', marginBottom: mode === 'Manual' ? '8px' : 0, flexWrap: 'wrap' }}>
-        {(['Auto', 'Manual', 'None'] as RiskMode[]).map((option) => (
+        {options.map((option) => (
           <button
             key={option}
             type="button"
@@ -112,10 +129,13 @@ function RiskModeField({
       )}
 
       <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '6px' }}>
-        {mode === 'Auto' && 'The strategy calculates this level itself.'}
+        {mode === 'Auto' && (autoHint ?? 'The strategy calculates this level itself.')}
         {mode === 'Manual' && 'Percent off your entry price - the bot computes the exact price when it trades.'}
         {mode === 'None' && 'No protective order will be placed for this leg. The position will be unprotected on this side.'}
       </p>
+      {warning && (
+        <p style={{ color: '#f59e0b', fontSize: '12px', marginTop: '6px' }}>{warning}</p>
+      )}
     </div>
   );
 }
@@ -134,9 +154,10 @@ export default function CreateBot() {
   const [symbolOpen, setSymbolOpen] = useState(false);
   const symbolBoxRef = useRef<HTMLDivElement>(null);
   const [loadingSymbols, setLoadingSymbols] = useState(false);
+  const [selectedCoins, setSelectedCoins] = useState<string[]>([]);
 
   const [name, setName] = useState('');
-  const [strategyLabel, setStrategyLabel] = useState('');
+  const [strategyLabel, setStrategyLabel] = useState('Default');
   const [timeframe, setTimeframe] = useState('1h');
 
   const [autoTradeEnabled, setAutoTradeEnabled] = useState(true);
@@ -144,6 +165,19 @@ export default function CreateBot() {
   const [stopLossPercent, setStopLossPercent] = useState('');
   const [takeProfitMode, setTakeProfitMode] = useState<RiskMode>('Auto');
   const [takeProfitPercent, setTakeProfitPercent] = useState('');
+  const isSteady = strategyLabel === 'Hybrid4HSteady';
+  const isTrendStrategy = strategyLabel === 'Hybrid4H' || isSteady;
+
+  const handleStrategyChange = (value: string) => {
+    setStrategyLabel(value);
+    if (value === 'Hybrid4H' || value === 'Hybrid4HSteady') {
+      // The hybrid strategy was only tested on 4h and with its own stop and no fixed take-profit (the Auto settings).
+      setTimeframe('4h');
+      setUseFutures(true); // Hybrid trades both directions, which needs the Futures market
+      setStopLossMode('Auto');
+      setTakeProfitMode('Auto');
+    }
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const [startImmediately, setStartImmediately] = useState(false);
@@ -170,6 +204,7 @@ export default function CreateBot() {
     setSymbols([]);
     setSelectedSymbol('');
     setSelectedSymbolLabel('');
+    setSelectedCoins([]);
     setSearchTerm('');
     setSymbolOpen(false);
   }, [connectionId, useFutures]);
@@ -223,6 +258,9 @@ export default function CreateBot() {
   const pickSymbol = (item: MarketSymbol) => {
     setSelectedSymbol(item.symbol);
     setSelectedSymbolLabel(`${item.symbol} · ${item.baseAsset}/${item.quoteAsset}`);
+    if (isTrendStrategy) {
+      setSelectedCoins((prev) => (prev.includes(item.symbol) ? prev : [...prev, item.symbol]));
+    }
     setSearchTerm('');
     setSymbolOpen(false);
   };
@@ -267,8 +305,8 @@ export default function CreateBot() {
       toast.error('Select a connected broker.');
       return;
     }
-    if (!selectedSymbol) {
-      toast.error('Select a trading symbol.');
+    if (isTrendStrategy ? selectedCoins.length === 0 : !selectedSymbol) {
+      toast.error(isTrendStrategy ? 'Add at least one coin.' : 'Select a trading symbol.');
       return;
     }
     if (stopLossMode === 'Manual') {
@@ -288,18 +326,29 @@ export default function CreateBot() {
 
     setSubmitting(true);
     try {
-      const trackedSymbolId = await resolveTrackedSymbolId(
-        selectedSymbol,
-        selectedConnection.brokerName
-      );
+      const coinsToTrack = isTrendStrategy ? selectedCoins : [selectedSymbol];
+      const trackedSymbolIds: number[] = [];
+      const skippedCoins: string[] = [];
+      for (const coin of coinsToTrack) {
+        try {
+          trackedSymbolIds.push(await resolveTrackedSymbolId(coin, selectedConnection.brokerName));
+        } catch (coinError) {
+          if (!isTrendStrategy) throw coinError;
+          skippedCoins.push(coin);
+        }
+      }
+      if (trackedSymbolIds.length === 0) {
+        toast.error('None of the selected coins could be added on this broker.');
+        return;
+      }
 
       const payload = {
         name: name.trim(),
         strategy: strategyLabel.trim() || 'Default',
-        timeframe,
+        timeframe: isTrendStrategy ? '4h' : timeframe,
         brokerConnectionId: selectedConnection.id,
         useFutures,
-        trackedSymbolIds: [trackedSymbolId],
+        trackedSymbolIds,
         autoTradeEnabled,
         stopLossMode: RISK_MODE_VALUE[stopLossMode],
         stopLossPercent: stopLossMode === 'Manual' ? Number(stopLossPercent) : null,
@@ -322,6 +371,10 @@ export default function CreateBot() {
         }
       } else {
         toast.success(`Bot "${payload.name}" created.`);
+      }
+
+      if (skippedCoins.length > 0) {
+        toast.error(`Skipped (not available on this broker): ${skippedCoins.join(', ')}`);
       }
 
       navigate('/');
@@ -362,27 +415,42 @@ export default function CreateBot() {
         </div>
 
         <div style={fieldWrapStyle}>
-          <label style={labelStyle}>Strategy label</label>
-          <input
-            type="text"
+          <label style={labelStyle}>Strategy</label>
+          <select
             value={strategyLabel}
-            onChange={(e) => setStrategyLabel(e.target.value)}
-            placeholder="Default"
+            onChange={(e) => handleStrategyChange(e.target.value)}
             style={inputStyle}
-          />
+          >
+            {STRATEGY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value} disabled={opt.disabled}>{opt.label}</option>
+            ))}
+          </select>
           <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '6px' }}>
-            This is a display label only. Every bot currently runs the same signal engine -
-            picking a name here doesn't change how the bot trades yet.
+            {isSteady
+              ? 'Hybrid 4H Steady trades like Hybrid 4H, but when a trade has moved in your favour by the same amount you risked, it closes about a third of the position and moves the stop on the rest to breakeven. In tests about half the trades win (instead of about a third), and it earns roughly 40% less in total, with a smaller worst drop. Futures market only. Works on demo accounts; live accounts need it switched on by the server owner. Set Max open trades to 12 in Settings.'
+              : isTrendStrategy
+              ? 'Hybrid 4H reads the market on the daily chart. It follows trend breakouts in the direction of the long-term trend (200-candle average), and in quiet sideways markets it trades the first strong breakout. By default it sets its own stop-loss and has no fixed take-profit (you can change both below): it closes the trade when the move ends. Expect about 1 in 3 trades to win, with the winners much bigger than the losers. It trades both directions, so it uses the Futures market. More coins means more trades per day. Test it on a demo account first, and set Max open trades to 12 in Settings.'
+              : 'The original signal engine.'}
           </p>
         </div>
 
         <div style={fieldWrapStyle}>
           <label style={labelStyle}>Timeframe</label>
-          <select value={timeframe} onChange={(e) => setTimeframe(e.target.value)} style={inputStyle}>
+          <select
+            value={isTrendStrategy ? '4h' : timeframe}
+            onChange={(e) => setTimeframe(e.target.value)}
+            disabled={isTrendStrategy}
+            style={inputStyle}
+          >
             {TIMEFRAMES.map((tf) => (
               <option key={tf} value={tf}>{tf}</option>
             ))}
           </select>
+          {isTrendStrategy && (
+            <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '6px' }}>
+              Hybrid 4H only runs on the 4h timeframe.
+            </p>
+          )}
         </div>
 
         <div style={fieldWrapStyle}>
@@ -513,10 +581,53 @@ export default function CreateBot() {
             )}
           </div>
           <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '6px' }}>
-            {selectedSymbol
-              ? 'Click the box again to change your pick.'
-              : 'Click the box, search, then click a symbol to select it.'}
+            {isTrendStrategy
+              ? 'Search and click coins to add them, or tap "Add top 20 coins". More coins means more trades per day.'
+              : selectedSymbol
+                ? 'Click the box again to change your pick.'
+                : 'Click the box, search, then click a symbol to select it.'}
           </p>
+          {isTrendStrategy && (
+            <div style={{ marginTop: '10px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCoins([...TOP_COINS])}
+                  style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #00d4ff', background: 'rgba(0, 212, 255, 0.1)', color: '#00d4ff', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Add top 20 coins
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCoins([])}
+                  style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #2a2a3a', background: '#0a0a0f', color: '#9ca3af', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Clear
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {selectedCoins.map((coin) => (
+                  <span
+                    key={coin}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 8px', borderRadius: '999px', border: '1px solid #2a2a3a', background: '#0a0a0f', color: '#ffffff', fontSize: '12px' }}
+                  >
+                    {coin}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${coin}`}
+                      onClick={() => setSelectedCoins((prev) => prev.filter((c) => c !== coin))}
+                      style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer', padding: 0, fontSize: '14px', lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <p style={{ color: '#6b7280', fontSize: '12px', marginTop: '6px' }}>
+                {selectedCoins.length} coin(s) selected. Coins your broker doesn't offer are skipped.
+              </p>
+            </div>
+          )}
         </div>
 
         <div style={fieldWrapStyle}>
@@ -555,6 +666,13 @@ export default function CreateBot() {
           setMode={setStopLossMode}
           percent={stopLossPercent}
           setPercent={setStopLossPercent}
+          options={isTrendStrategy ? ['Auto', 'Manual'] : undefined}
+          autoHint={isTrendStrategy ? "Recommended: the strategy sets the stop from the coin's normal 4h candle size (tested setting)." : undefined}
+          warning={
+            isTrendStrategy && stopLossMode === 'Manual' && Number(stopLossPercent) > 0 && Number(stopLossPercent) < 2
+              ? 'A very tight stop gets hit often. Position size is worked out from the stop, so a tighter stop also means a bigger position.'
+              : null
+          }
         />
 
         <RiskModeField
@@ -563,6 +681,13 @@ export default function CreateBot() {
           setMode={setTakeProfitMode}
           percent={takeProfitPercent}
           setPercent={setTakeProfitPercent}
+          options={isSteady ? ['Auto'] : isTrendStrategy ? ['Auto', 'Manual'] : undefined}
+          autoHint={isSteady ? 'Automatic: a third of the trade is closed when it has moved in your favour by the amount you risked, then the stop moves to breakeven. No fixed take-profit.' : isTrendStrategy ? 'Recommended: no fixed target. The trade closes when the trend ends (tested setting).' : undefined}
+          warning={
+            isTrendStrategy && takeProfitMode === 'Manual' && Number(takeProfitPercent) > 0 && Number(takeProfitPercent) < 15
+              ? 'Taking profit early cuts your big winners. In our tests a 4% take-profit cut the profit by about 80%, and a 10% one by about half. 20% or more barely changes it.'
+              : null
+          }
         />
 
         <button
