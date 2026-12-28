@@ -379,7 +379,7 @@ export default function Dashboard() {
             marginTop: '32px'
           }}
         >
-          <BalanceDisplay />
+          <BalanceDisplay key={refreshKey} />
           <SignalDisplay symbol={signalSymbol} />
         </div>
 
@@ -391,7 +391,7 @@ export default function Dashboard() {
             marginTop: '20px'
           }}
         >
-          <BrokerConnection />
+          <BrokerConnection onConnect={() => setRefreshKey((k) => k + 1)} />
           <TradeExecution />
         </div>
 
@@ -410,5 +410,5 @@ export default function Dashboard() {
         </div>
       </main>
     </div>
-  );
-}  
+  );   
+}    
