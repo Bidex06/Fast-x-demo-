@@ -34,23 +34,13 @@ interface Trade {
   botId?: number | null;
 }
 
-interface Position {
-  id: number;
-  symbol: string;
-  direction: string;
-  entryPrice: number;
-  currentPrice: number;
-  quantity: number;
-  unrealizedPnL: number;
-  unrealizedPnLPercentage: number;
-  status: string;
-}
-
 interface ActivityItem {
   action: string;
   details: string;
   createdAt: string;
 }
+
+const PAGE_SIZE = 20;
 
 const ACTIVITY_LABELS: Record<string, string> = {
   AutoTradeExecutionAccepted: 'Order accepted',
@@ -83,7 +73,9 @@ export default function Analytics() {
 
   const [bot, setBot] = useState<BotDetail | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
-  const [positions, setPositions] = useState<Position[]>([]);
+  const [history, setHistory] = useState<Trade[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -105,6 +97,29 @@ export default function Analytics() {
     };
   }, []);
 
+  const loadHistory = async (offset: number) => {
+    setLoadingMore(true);
+    try {
+      const { data } = await api.get<Trade[]>('/trading/trade-history', {
+        params: { limit: PAGE_SIZE, offset }
+      });
+      setHistory((prev) => {
+        const base = offset === 0 ? [] : prev;
+        const seen = new Set(base.map((t) => t.id));
+        return [...base, ...data.filter((t) => !seen.has(t.id))];
+      });
+      setHasMore(data.length === PAGE_SIZE);
+    } catch {
+      toast.error('Failed to load trade history.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  useEffect(() => {
+    loadHistory(0);
+  }, []);
+
   useEffect(() => {
     let mounted = true;
 
@@ -114,8 +129,7 @@ export default function Analytics() {
 
       const results = await Promise.allSettled([
         api.get<BotDetail>(`/bot/${botId}`),
-        api.get<Trade[]>('/trading/trade-history', { params: { limit: 200 } }),
-        api.get<Position[]>('/trading/positions'),
+        api.get<Trade[]>('/trading/trade-history', { params: { limit: 200, botId } }),
         api.get<ActivityItem[]>(`/bot/${botId}/activity`)
       ]);
 
@@ -137,14 +151,7 @@ export default function Analytics() {
         toast.error(tradesResult.reason?.response?.data?.message || 'Failed to load trade history.');
       }
 
-      const positionsResult = results[2];
-      if (positionsResult.status === 'fulfilled') {
-        setPositions(Array.isArray(positionsResult.value.data) ? positionsResult.value.data : []);
-      } else {
-        toast.error(positionsResult.reason?.response?.data?.message || 'Failed to load open positions.');
-      }
-
-      const activityResult = results[3];
+      const activityResult = results[2];
       if (activityResult.status === 'fulfilled') {
         setActivity(Array.isArray(activityResult.value.data) ? activityResult.value.data : []);
       } else {
@@ -165,26 +172,14 @@ export default function Analytics() {
     };
   }, [botId]);
 
-  const trackedSymbols = useMemo(
-    () => new Set((bot?.trackedSymbols ?? []).map((s) => s.symbol)),
-    [bot]
+  const botTrades = useMemo(
+    () => trades.filter((t) => String(t.botId) === botId),
+    [trades, botId]
   );
 
-  const botTrades = useMemo(() => {
-    if (!bot) return [];
-    return trades.filter((t) => {
-      if (t.botId !== null && t.botId !== undefined) return String(t.botId) === botId;
-      return (
-        trackedSymbols.has(t.symbol) &&
-        (!t.brokerName || !bot.brokerName || t.brokerName.toLowerCase() === bot.brokerName.toLowerCase())
-      );
-    });
-  }, [trades, trackedSymbols, bot, botId]);
-
-  const botPositions = useMemo(
-    () => positions.filter((p) => trackedSymbols.has(p.symbol)),
-    [positions, trackedSymbols]
-  );
+  const openCount = botTrades.filter((t) =>
+    ['open', 'filled', 'partiallyfilled', 'protectionpending'].includes(t.status.toLowerCase())
+  ).length;
 
   const closedTrades = botTrades.filter(
     (t) => t.status.toLowerCase() === 'closed' && t.profitLoss !== null && t.profitLoss !== undefined
@@ -194,10 +189,6 @@ export default function Analytics() {
   const netPnl = closedTrades.reduce((sum, t) => sum + Number(t.profitLoss ?? 0), 0);
   const winRate = closedTrades.length > 0 ? (winningTrades.length / closedTrades.length) * 100 : 0;
   const avgPnl = closedTrades.length > 0 ? netPnl / closedTrades.length : 0;
-
-  const recentTrades = [...botTrades]
-    .sort((a, b) => new Date(b.entryTime).getTime() - new Date(a.entryTime).getTime())
-    .slice(0, 20);
 
   const statCardStyle: React.CSSProperties = {
     background: '#14141e',
@@ -296,8 +287,7 @@ export default function Analytics() {
             marginBottom: '20px'
           }}
         >
-          Trades opened by this bot are matched by bot. Older or manual trades, which have no bot
-          recorded, are matched by symbol + broker and can overlap with other bots on the same symbol.
+          Stats and chart cover only trades opened by this bot. Trade history lists all your trades.
         </div>
 
         {loading ? (
@@ -339,46 +329,19 @@ export default function Analytics() {
               </div>
               <div style={statCardStyle}>
                 <p style={{ color: '#9ca3af', fontSize: '13px', marginBottom: '4px' }}>Open Positions</p>
-                <p style={{ color: '#ffffff', fontSize: '22px', fontWeight: 700 }}>{botPositions.length}</p>
+                <p style={{ color: '#ffffff', fontSize: '22px', fontWeight: 700 }}>{openCount}</p>
               </div>
             </div>
 
             <PerformanceChart trades={botTrades} />
 
-            {botPositions.length > 0 && (
-              <div style={{ marginTop: '24px' }}>
-                <h3 style={{ color: '#ffffff', fontWeight: 600, marginBottom: '10px' }}>Open Positions</h3>
-                <div style={{ background: '#14141e', border: '1px solid #2a2a3a', borderRadius: '12px', overflow: 'hidden' }}>
-                  {botPositions.map((p) => (
-                    <div
-                      key={p.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        padding: '12px 16px',
-                        borderBottom: '1px solid #2a2a3a',
-                        flexWrap: 'wrap',
-                        gap: '8px'
-                      }}
-                    >
-                      <span style={{ color: '#ffffff' }}>{p.symbol} · {p.direction}</span>
-                      <span style={{ color: p.unrealizedPnL >= 0 ? '#10b981' : '#ef4444' }}>
-                        {p.unrealizedPnL >= 0 ? '+' : ''}${p.unrealizedPnL.toFixed(2)}
-                        {' '}({p.unrealizedPnLPercentage.toFixed(2)}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div style={{ marginTop: '24px' }}>
-              <h3 style={{ color: '#ffffff', fontWeight: 600, marginBottom: '10px' }}>Recent Trade History</h3>
-              {recentTrades.length === 0 ? (
-                <p style={{ color: '#6b7280' }}>No trades recorded for this bot yet.</p>
+              <h3 style={{ color: '#ffffff', fontWeight: 600, marginBottom: '10px' }}>All Trade History</h3>
+              {history.length === 0 ? (
+                <p style={{ color: '#6b7280' }}>{loadingMore ? 'Loading...' : 'No trades recorded yet.'}</p>
               ) : (
                 <div style={{ background: '#14141e', border: '1px solid #2a2a3a', borderRadius: '12px', overflow: 'hidden' }}>
-                  {recentTrades.map((t) => (
+                  {history.map((t) => (
                     <div
                       key={t.id}
                       style={{
@@ -397,11 +360,21 @@ export default function Analytics() {
                       <span style={{ color: (t.profitLoss ?? 0) >= 0 ? '#10b981' : '#ef4444' }}>
                         {t.profitLoss !== null && t.profitLoss !== undefined
                           ? `${t.profitLoss >= 0 ? '+' : ''}$${Number(t.profitLoss).toFixed(2)}`
-                          : 'Open'}
+                          : t.status}
                       </span>
                     </div>
                   ))}
                 </div>
+              )}
+              {hasMore && (
+                <button
+                  type="button"
+                  onClick={() => loadHistory(history.length)}
+                  disabled={loadingMore}
+                  style={{ marginTop: '10px', padding: '8px 16px', background: '#14141e', color: '#00d4ff', border: '1px solid #2a2a3a', borderRadius: '8px' }}
+                >
+                  {loadingMore ? 'Loading...' : 'Load more'}
+                </button>
               )}
             </div>
 

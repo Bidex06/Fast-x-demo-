@@ -12,7 +12,9 @@ function getSharedConnection(): signalR.HubConnection {
           return localStorage.getItem('accessToken') ?? '';
         },
       })
-      .withAutomaticReconnect()
+      .withAutomaticReconnect({
+        nextRetryDelayInMilliseconds: (context) => Math.min(30000, 2000 * (context.previousRetryCount + 1)),
+      })
       .configureLogging(signalR.LogLevel.Information)
       .build();
   }
@@ -37,6 +39,9 @@ export function useSignalR() {
       );
     };
 
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
+
     const startConnection = async () => {
       if (
         connectionInstance.state ===
@@ -54,6 +59,7 @@ export function useSignalR() {
           await startPromise;
         } catch (error) {
           console.error('❌ SignalR connection failed:', error);
+          if (active) retryTimer = setTimeout(startConnection, 5000);
         }
       }
 
@@ -82,6 +88,8 @@ export function useSignalR() {
     startConnection();
 
     return () => {
+      active = false;
+      clearTimeout(retryTimer);
       // Do not stop the shared connection here.
       // Multiple components use the same SignalR connection.
     };
