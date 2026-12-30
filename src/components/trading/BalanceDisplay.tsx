@@ -9,6 +9,9 @@ interface PortfolioBalance {
   spotTotalUsd: number;
   futuresUsdt: number;
   totalUsd: number;
+  sharedWallet?: boolean;
+  accountEquity?: number | null;
+  balanceError?: string | null;
 }
 
 const EMPTY: PortfolioBalance = {
@@ -38,6 +41,9 @@ export default function BalanceDisplay() {
         spotTotalUsd: Number(d.spotTotalUsd ?? d.balance ?? 0),
         futuresUsdt: Number(d.futuresUsdt ?? 0),
         totalUsd: Number(d.totalUsd ?? d.balance ?? 0),
+        sharedWallet: Boolean(d.sharedWallet),
+        accountEquity: d.accountEquity ?? null,
+        balanceError: d.balanceError ?? null,
       });
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to fetch balance');
@@ -119,6 +125,16 @@ export default function BalanceDisplay() {
         {loading ? '...' : fmt(portfolio.totalUsd)}
       </h2>
 
+      {portfolio.balanceError && (
+        <p style={{ color: '#f59e0b', fontSize: '12px', margin: '-8px 0 12px' }}>{portfolio.balanceError}</p>
+      )}
+
+      {portfolio.accountEquity != null && (
+        <p style={{ color: '#6b7280', fontSize: '12px', margin: '-8px 0 12px' }}>
+          Includes Bybit total equity across all coins. Spot below shows USDT and USDC only.
+        </p>
+      )}
+
       <div style={{ borderTop: '1px solid #2a2a3a', paddingTop: '12px', display: 'grid', gap: '10px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
@@ -136,11 +152,11 @@ export default function BalanceDisplay() {
           <div>
             <div style={{ color: '#e0e0e0', fontSize: '14px', fontWeight: 600 }}>Futures</div>
             <div style={{ color: '#6b7280', fontSize: '12px', marginTop: '2px' }}>
-              USDⓈ-M USDT
+              {portfolio.sharedWallet ? 'Same Bybit Unified wallet as Spot' : 'USDⓈ-M USDT'}
             </div>
           </div>
           <div style={{ color: '#00d4ff', fontWeight: 700 }}>
-            {loading ? '...' : fmt(portfolio.futuresUsdt)}
+            {loading ? '...' : portfolio.sharedWallet ? 'Shared' : fmt(portfolio.futuresUsdt)}
           </div>
         </div>
       </div>
